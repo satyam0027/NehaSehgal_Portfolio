@@ -1,0 +1,674 @@
+/* ============================================
+   Nehha Sehgal — main.js
+   ============================================ */
+
+/* ---------- Form delivery ---------- */
+/* Enquiries are sent to this inbox via FormSubmit (no API key needed). */
+const CONTACT_EMAIL = "iamnehasehgal01@gmail.com";
+const FORMSUBMIT_ENDPOINT = "https://formsubmit.co/ajax/" + CONTACT_EMAIL;
+
+/* Optional EmailJS override — only used if you uncomment the CDN and fill these in */
+const EMAILJS_SERVICE_ID = "YOUR_SERVICE_ID";
+const EMAILJS_TEMPLATE_ID = "YOUR_TEMPLATE_ID";
+const EMAILJS_PUBLIC_KEY = "YOUR_PUBLIC_KEY";
+const EMAILJS_LEAD_TEMPLATE_ID = "YOUR_LEAD_TEMPLATE_ID";
+
+const SERVICE_STORAGE_KEY = "neha_interested_service";
+
+/* ---------- Mulank descriptions (1–9) ---------- */
+const MULANK_DESCRIPTIONS = {
+  1: "You carry the energy of a pioneer — independent, ambitious, and driven to lead. Your path rewards courage, originality, and taking initiative.",
+  2: "You are a natural diplomat — sensitive, cooperative, and intuitive. Harmony, partnership, and emotional intelligence are your greatest strengths.",
+  3: "Creativity and expression define you. Optimistic and communicative, you thrive when sharing ideas, inspiring others, and bringing joy into everyday life.",
+  4: "Steady and practical, you build lasting foundations. Discipline, reliability, and a methodical approach help you turn plans into tangible results.",
+  5: "Freedom and change energise you. Adventurous and adaptable, you learn through experience and excel when variety and movement are part of your path.",
+  6: "Nurturing and responsible, you shine in relationships and care. Home, family, and creating beauty or harmony are central to your life purpose.",
+  7: "You are the seeker — analytical, introspective, and drawn to deeper truths. Wisdom comes through study, solitude, and trusting your inner knowing.",
+  8: "Power and achievement call you. Ambitious and resilient, you are built for leadership in material and professional realms when balanced with integrity.",
+  9: "Compassionate and idealistic, you carry a humanitarian spirit. Your journey involves giving, wisdom, and completing cycles with grace.",
+};
+
+/* ============================================
+   Init
+   ============================================ */
+document.addEventListener("DOMContentLoaded", () => {
+  initEmailJS();
+  initMobileNav();
+  initStickyHeader();
+  initSmoothScrollOffset();
+  initScrollReveal();
+  initServiceCTAs();
+  initMulankCalculator();
+  initFAQ();
+  initCarousel();
+  initContactForm();
+  initLeadMagnet();
+  initFooterYear();
+  restoreServicePreference();
+  initHeroVideo();
+});
+
+/* ---------- Hero video (respect reduced motion) ---------- */
+function initHeroVideo() {
+  const video = document.querySelector(".hero__video");
+  if (!video) return;
+
+  if (prefersReducedMotion()) {
+    video.pause();
+    video.removeAttribute("autoplay");
+    return;
+  }
+
+  const playPromise = video.play();
+  if (playPromise && typeof playPromise.catch === "function") {
+    playPromise.catch(() => {
+      // Autoplay blocked — stay on poster / first frame
+    });
+  }
+}
+
+/* ---------- EmailJS init ---------- */
+function initEmailJS() {
+  if (typeof emailjs !== "undefined" && EMAILJS_PUBLIC_KEY !== "YOUR_PUBLIC_KEY") {
+    emailjs.init(EMAILJS_PUBLIC_KEY);
+  }
+}
+
+/* ============================================
+   1. Mobile nav
+   ============================================ */
+function initMobileNav() {
+  const toggle = document.getElementById("nav-toggle");
+  const menu = document.getElementById("nav-menu");
+  if (!toggle || !menu) return;
+
+  const isMobile = () => window.matchMedia("(max-width: 899px)").matches;
+
+  const openMenu = () => {
+    menu.hidden = false;
+    void menu.offsetWidth;
+    menu.classList.add("is-open");
+    toggle.setAttribute("aria-expanded", "true");
+    toggle.setAttribute("aria-label", "Close menu");
+    document.body.classList.add("nav-open");
+  };
+
+  const closeMenu = () => {
+    menu.classList.remove("is-open");
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-label", "Open menu");
+    document.body.classList.remove("nav-open");
+
+    const finish = () => {
+      if (!menu.classList.contains("is-open")) {
+        menu.hidden = true;
+      }
+    };
+
+    const onEnd = (e) => {
+      if (e.target !== menu || e.propertyName !== "transform") return;
+      menu.removeEventListener("transitionend", onEnd);
+      finish();
+    };
+
+    menu.addEventListener("transitionend", onEnd);
+    setTimeout(finish, 400);
+  };
+
+  toggle.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isOpen = toggle.getAttribute("aria-expanded") === "true";
+    if (isOpen) closeMenu();
+    else openMenu();
+  });
+
+  menu.querySelectorAll("a").forEach((link) => {
+    link.addEventListener("click", () => {
+      if (isMobile()) closeMenu();
+    });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && toggle.getAttribute("aria-expanded") === "true") {
+      closeMenu();
+      toggle.focus();
+    }
+  });
+
+  window.addEventListener("resize", () => {
+    if (!isMobile() && toggle.getAttribute("aria-expanded") === "true") {
+      menu.classList.remove("is-open");
+      menu.hidden = true;
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-label", "Open menu");
+      document.body.classList.remove("nav-open");
+    }
+  });
+}
+
+/* ============================================
+   2. Sticky header shrink
+   ============================================ */
+function initStickyHeader() {
+  const header = document.getElementById("site-header");
+  if (!header) return;
+
+  const onScroll = () => {
+    header.classList.toggle("is-scrolled", window.scrollY > 40);
+  };
+
+  onScroll();
+  window.addEventListener("scroll", onScroll, { passive: true });
+}
+
+/* ============================================
+   Smooth scroll offset for sticky header
+   ============================================ */
+function initSmoothScrollOffset() {
+  document.querySelectorAll('a[href^="#"]').forEach((anchor) => {
+    anchor.addEventListener("click", (e) => {
+      const id = anchor.getAttribute("href");
+      if (!id || id === "#") return;
+      const target = document.querySelector(id);
+      if (!target) return;
+
+      e.preventDefault();
+      const header = document.getElementById("site-header");
+      const headerH = header ? header.offsetHeight : 56;
+      const top = target.getBoundingClientRect().top + window.scrollY - headerH - 8;
+
+      window.scrollTo({ top, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+
+      // Update URL without jump
+      if (history.pushState) {
+        history.pushState(null, "", id);
+      }
+    });
+  });
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/* ============================================
+   3. IntersectionObserver scroll-reveal
+   ============================================ */
+function initScrollReveal() {
+  const elements = document.querySelectorAll(".reveal");
+  if (!elements.length) return;
+
+  if (prefersReducedMotion()) {
+    elements.forEach((el) => el.classList.add("is-visible"));
+    return;
+  }
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          observer.unobserve(entry.target);
+        }
+      });
+    },
+    { threshold: 0.12, rootMargin: "0px 0px -40px 0px" }
+  );
+
+  elements.forEach((el) => observer.observe(el));
+}
+
+/* ============================================
+   7. CTA → contact + pre-fill service
+   ============================================ */
+function initServiceCTAs() {
+  document.querySelectorAll("[data-service]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const service = el.getAttribute("data-service");
+      if (!service) return;
+      sessionStorage.setItem(SERVICE_STORAGE_KEY, service);
+      setServiceDropdown(service);
+    });
+  });
+}
+
+function setServiceDropdown(service) {
+  const select = document.getElementById("service");
+  if (!select) return;
+
+  const match = Array.from(select.options).find((opt) => opt.value === service);
+  if (match) {
+    select.value = service;
+  } else if (service === "Personal Consultation") {
+    select.value = "Personal Numerology Consultation";
+  }
+}
+
+function restoreServicePreference() {
+  const saved = sessionStorage.getItem(SERVICE_STORAGE_KEY);
+  if (saved) setServiceDropdown(saved);
+}
+
+/* ============================================
+   4. Mulank calculator
+   ============================================ */
+function initMulankCalculator() {
+  const form = document.getElementById("mulank-form");
+  if (!form) return;
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const dobInput = document.getElementById("dob");
+    const errorEl = document.getElementById("dob-error");
+    const resultEl = document.getElementById("mulank-result");
+    const numberEl = document.getElementById("mulank-number");
+    const descEl = document.getElementById("mulank-desc");
+
+    errorEl.textContent = "";
+    dobInput.classList.remove("is-invalid");
+
+    if (!dobInput.value) {
+      errorEl.textContent = "Please enter your date of birth.";
+      dobInput.classList.add("is-invalid");
+      return;
+    }
+
+    const mulank = calculateMulank(dobInput.value);
+    if (!mulank) {
+      errorEl.textContent = "Please enter a valid date.";
+      dobInput.classList.add("is-invalid");
+      return;
+    }
+
+    numberEl.textContent = String(mulank);
+    descEl.textContent = MULANK_DESCRIPTIONS[mulank] || "";
+    resultEl.hidden = false;
+
+    if (!prefersReducedMotion()) {
+      resultEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  });
+}
+
+/**
+ * Mulank = digital root of the day of birth (1–9).
+ * e.g. born on the 29th → 2+9 = 11 → 1+1 = 2
+ */
+function calculateMulank(dateStr) {
+  const date = new Date(dateStr + "T00:00:00");
+  if (Number.isNaN(date.getTime())) return null;
+
+  let day = date.getDate();
+  while (day > 9) {
+    day = String(day)
+      .split("")
+      .reduce((sum, d) => sum + Number(d), 0);
+  }
+  return day;
+}
+
+/* ============================================
+   5. FAQ accordion (one open at a time)
+   ============================================ */
+function initFAQ() {
+  const accordion = document.getElementById("faq-accordion");
+  if (!accordion) return;
+
+  const triggers = accordion.querySelectorAll(".faq__trigger");
+
+  triggers.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const expanded = btn.getAttribute("aria-expanded") === "true";
+      const panelId = btn.getAttribute("aria-controls");
+      const panel = document.getElementById(panelId);
+
+      // Close all
+      triggers.forEach((other) => {
+        const otherPanel = document.getElementById(other.getAttribute("aria-controls"));
+        other.setAttribute("aria-expanded", "false");
+        if (otherPanel) {
+          otherPanel.style.maxHeight = null;
+          otherPanel.classList.remove("is-open");
+          otherPanel.hidden = true;
+        }
+      });
+
+      // Open clicked if it was closed
+      if (!expanded && panel) {
+        btn.setAttribute("aria-expanded", "true");
+        panel.hidden = false;
+        panel.classList.add("is-open");
+        panel.style.maxHeight = panel.scrollHeight + "px";
+      }
+    });
+  });
+}
+
+/* ============================================
+   6. Testimonials carousel + swipe
+   ============================================ */
+function initCarousel() {
+  const track = document.getElementById("carousel-track");
+  const prevBtn = document.getElementById("carousel-prev");
+  const nextBtn = document.getElementById("carousel-next");
+  const dotsWrap = document.getElementById("carousel-dots");
+  if (!track || !prevBtn || !nextBtn || !dotsWrap) return;
+
+  const slides = Array.from(track.children);
+  let index = 0;
+  let touchStartX = 0;
+  let touchDeltaX = 0;
+
+  // Build dots
+  slides.forEach((_, i) => {
+    const dot = document.createElement("button");
+    dot.type = "button";
+    dot.className = "carousel__dot";
+    dot.setAttribute("role", "tab");
+    dot.setAttribute("aria-label", `Go to testimonial ${i + 1}`);
+    dot.setAttribute("aria-selected", i === 0 ? "true" : "false");
+    dot.addEventListener("click", () => goTo(i));
+    dotsWrap.appendChild(dot);
+  });
+
+  const dots = Array.from(dotsWrap.children);
+
+  function goTo(i) {
+    index = (i + slides.length) % slides.length;
+    track.style.transform = `translateX(-${index * 100}%)`;
+    dots.forEach((d, di) => d.setAttribute("aria-selected", di === index ? "true" : "false"));
+    slides.forEach((slide, si) => {
+      slide.setAttribute("aria-hidden", si === index ? "false" : "true");
+    });
+  }
+
+  prevBtn.addEventListener("click", () => goTo(index - 1));
+  nextBtn.addEventListener("click", () => goTo(index + 1));
+
+  // Touch swipe
+  track.addEventListener(
+    "touchstart",
+    (e) => {
+      touchStartX = e.changedTouches[0].screenX;
+      touchDeltaX = 0;
+    },
+    { passive: true }
+  );
+
+  track.addEventListener(
+    "touchmove",
+    (e) => {
+      touchDeltaX = e.changedTouches[0].screenX - touchStartX;
+    },
+    { passive: true }
+  );
+
+  track.addEventListener(
+    "touchend",
+    () => {
+      if (Math.abs(touchDeltaX) > 50) {
+        if (touchDeltaX < 0) goTo(index + 1);
+        else goTo(index - 1);
+      }
+    },
+    { passive: true }
+  );
+
+  // Keyboard on region
+  const region = track.closest(".carousel");
+  if (region) {
+    region.setAttribute("tabindex", "0");
+    region.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") goTo(index - 1);
+      if (e.key === "ArrowRight") goTo(index + 1);
+    });
+  }
+
+  goTo(0);
+}
+
+/* ============================================
+   Email send (EmailJS pattern + graceful fallback)
+   ============================================ */
+async function sendEnquiryEmail(formData) {
+  const payload = {
+    full_name: formData.full_name || "",
+    email: formData.email || "",
+    phone: formData.phone || "",
+    service: formData.service || "",
+    message: formData.message || "",
+    form_type: formData.form_type || "Consultation Enquiry",
+  };
+
+  // Optional EmailJS path (if configured)
+  if (
+    typeof emailjs !== "undefined" &&
+    EMAILJS_SERVICE_ID !== "YOUR_SERVICE_ID" &&
+    EMAILJS_PUBLIC_KEY !== "YOUR_PUBLIC_KEY"
+  ) {
+    const templateId =
+      payload.form_type === "Lead Magnet Signup"
+        ? EMAILJS_LEAD_TEMPLATE_ID !== "YOUR_LEAD_TEMPLATE_ID"
+          ? EMAILJS_LEAD_TEMPLATE_ID
+          : EMAILJS_TEMPLATE_ID
+        : EMAILJS_TEMPLATE_ID;
+
+    return emailjs.send(EMAILJS_SERVICE_ID, templateId, payload);
+  }
+
+  // Default: FormSubmit → CONTACT_EMAIL
+  const subject =
+    payload.form_type === "Lead Magnet Signup"
+      ? "Lead Magnet Signup — Free Mulank Guide"
+      : "Website Enquiry — " + (payload.service || "General");
+
+  const body = {
+    name: payload.full_name || "Website visitor",
+    email: payload.email,
+    phone: payload.phone || "—",
+    service: payload.service || "—",
+    message: payload.message || "—",
+    form_type: payload.form_type,
+    _subject: subject,
+    _template: "table",
+    _captcha: "false",
+    _replyto: payload.email || CONTACT_EMAIL,
+  };
+
+  const response = await fetch(FORMSUBMIT_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+
+  const result = await response.json().catch(() => ({}));
+
+  if (!response.ok || result.success === "false" || result.success === false) {
+    throw new Error(result.message || "Form submission failed");
+  }
+
+  return result;
+}
+
+/* ============================================
+   8. Contact form validation + submit
+   ============================================ */
+function initContactForm() {
+  const form = document.getElementById("contact-form");
+  const wrap = document.getElementById("contact-form-wrap");
+  if (!form || !wrap) return;
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clearContactErrors();
+
+    const data = {
+      full_name: form.full_name.value.trim(),
+      email: form.email.value.trim(),
+      phone: form.phone.value.trim(),
+      service: form.service.value,
+      message: form.message.value.trim(),
+      form_type: "Consultation Enquiry",
+    };
+
+    let valid = true;
+
+    if (!data.full_name) {
+      showFieldError("full-name", "Please enter your full name.");
+      valid = false;
+    }
+
+    if (!data.email) {
+      showFieldError("email", "Please enter your email address.");
+      valid = false;
+    } else if (!isValidEmail(data.email)) {
+      showFieldError("email", "Please enter a valid email address.");
+      valid = false;
+    }
+
+    if (!data.phone) {
+      showFieldError("phone", "Please enter your phone / WhatsApp number.");
+      valid = false;
+    }
+
+    if (!data.service) {
+      showFieldError("service", "Please select what you are interested in.");
+      valid = false;
+    }
+
+    if (!valid) return;
+
+    const submitBtn = document.getElementById("contact-submit");
+    const formError = document.getElementById("contact-form-error");
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Sending…";
+    formError.hidden = true;
+
+    try {
+      await sendEnquiryEmail(data);
+      showContactSuccess(wrap, data.full_name);
+      sessionStorage.removeItem(SERVICE_STORAGE_KEY);
+    } catch (err) {
+      console.error(err);
+      formError.hidden = false;
+      formError.innerHTML =
+        'Something went wrong. Please try again, or email Nehha directly at <a href="mailto:' +
+        CONTACT_EMAIL +
+        '">' +
+        CONTACT_EMAIL +
+        "</a>.";
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Send Enquiry";
+    }
+  });
+}
+
+function showFieldError(fieldId, message) {
+  const input = document.getElementById(fieldId);
+  const error = document.getElementById(fieldId + "-error");
+  if (input) input.classList.add("is-invalid");
+  if (error) error.textContent = message;
+}
+
+function clearContactErrors() {
+  ["full-name", "email", "phone", "service"].forEach((id) => {
+    const input = document.getElementById(id);
+    const error = document.getElementById(id + "-error");
+    if (input) input.classList.remove("is-invalid");
+    if (error) error.textContent = "";
+  });
+}
+
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function showContactSuccess(wrap, name) {
+  const firstName = name.split(" ")[0] || "there";
+  wrap.innerHTML = `
+    <div class="contact-success" role="status" aria-live="polite">
+      <div class="contact-success__icon" aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <h3>Thank you, ${escapeHtml(firstName)}.</h3>
+      <p>Nehha will get back to you within 24 hours.</p>
+    </div>
+  `;
+}
+
+function escapeHtml(str) {
+  const div = document.createElement("div");
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+/* ============================================
+   9. Lead magnet email capture
+   ============================================ */
+function initLeadMagnet() {
+  const form = document.getElementById("lead-magnet-form");
+  if (!form) return;
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const emailInput = document.getElementById("lead-email");
+    const errorEl = document.getElementById("lead-email-error");
+    const statusEl = document.getElementById("lead-status");
+    const email = emailInput.value.trim();
+
+    errorEl.textContent = "";
+    statusEl.textContent = "";
+    statusEl.className = "form-status";
+    emailInput.classList.remove("is-invalid");
+
+    if (!email) {
+      errorEl.textContent = "Please enter your email.";
+      emailInput.classList.add("is-invalid");
+      return;
+    }
+    if (!isValidEmail(email)) {
+      errorEl.textContent = "Please enter a valid email.";
+      emailInput.classList.add("is-invalid");
+      return;
+    }
+
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    btn.textContent = "Sending…";
+
+    try {
+      await sendEnquiryEmail({
+        email,
+        full_name: "",
+        phone: "",
+        service: "Free Mulank Guide",
+        message: "",
+        form_type: "Lead Magnet Signup",
+      });
+      statusEl.textContent = "Thank you! Check your inbox for the free guide.";
+      statusEl.classList.add("form-status--success");
+      form.reset();
+    } catch (err) {
+      console.error(err);
+      statusEl.innerHTML =
+        'Unable to send. Please email <a href="mailto:' +
+        CONTACT_EMAIL +
+        '">' +
+        CONTACT_EMAIL +
+        "</a>.";
+      statusEl.classList.add("form-status--error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Get Free Guide";
+    }
+  });
+}
+
+/* ---------- Footer year ---------- */
+function initFooterYear() {
+  const el = document.getElementById("footer-year");
+  if (el) el.textContent = String(new Date().getFullYear());
+}

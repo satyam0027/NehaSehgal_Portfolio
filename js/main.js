@@ -456,41 +456,168 @@ async function sendEnquiryEmail(formData) {
     return emailjs.send(EMAILJS_SERVICE_ID, templateId, payload);
   }
 
-  // Default: FormSubmit → CONTACT_EMAIL
   const subject =
     payload.form_type === "Lead Magnet Signup"
       ? "Lead Magnet Signup — Free Mulank Guide"
       : "Website Enquiry — " + (payload.service || "General");
 
-  const body = {
+  // 1) Try FormSubmit AJAX with FormData (avoids JSON CORS preflight issues)
+  try {
+    await sendViaFormSubmitAjax(payload, subject);
+    return { success: true };
+  } catch (ajaxErr) {
+    console.warn("FormSubmit AJAX failed, trying iframe fallback…", ajaxErr);
+  }
+
+  // 2) Fallback: classic POST into a hidden iframe (works when fetch is blocked)
+  try {
+    await sendViaFormSubmitIframe(payload, subject);
+    return { success: true };
+  } catch (iframeErr) {
+    console.warn("FormSubmit iframe failed, opening mail app…", iframeErr);
+  }
+
+  // 3) Last resort: open the visitor's email app addressed to Nehha
+  openMailtoFallback(payload, subject);
+  return { success: true, fallback: "mailto" };
+}
+
+function buildFormSubmitFields(payload, subject) {
+  const pageUrl = window.location.href.startsWith("http")
+    ? window.location.href.split("#")[0]
+    : "https://nehasehgal.com/";
+
+  return {
     name: payload.full_name || "Website visitor",
-    email: payload.email,
+    email: payload.email || CONTACT_EMAIL,
     phone: payload.phone || "—",
     service: payload.service || "—",
     message: payload.message || "—",
-    form_type: payload.form_type,
+    form_type: payload.form_type || "Consultation Enquiry",
     _subject: subject,
     _template: "table",
-    _captcha: "false",
     _replyto: payload.email || CONTACT_EMAIL,
+    // Helps FormSubmit accept submissions (required when not on a public domain yet)
+    _url: pageUrl,
   };
+}
+
+async function sendViaFormSubmitAjax(payload, subject) {
+  if (!window.location.protocol.startsWith("http")) {
+    throw new Error(
+      "Open this site through a local server (http://localhost), not as a file://"
+    );
+  }
+
+  const fields = buildFormSubmitFields(payload, subject);
+  const body = new FormData();
+  Object.entries(fields).forEach(([key, value]) => body.append(key, value));
 
   const response = await fetch(FORMSUBMIT_ENDPOINT, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify(body),
+    headers: { Accept: "application/json" },
+    body,
   });
 
-  const result = await response.json().catch(() => ({}));
+  const raw = await response.text();
+  let result = {};
+  try {
+    result = JSON.parse(raw);
+  } catch (_) {
+    if (response.ok) return { success: true };
+    throw new Error("FormSubmit returned a non-JSON error response");
+  }
 
-  if (!response.ok || result.success === "false" || result.success === false) {
-    throw new Error(result.message || "Form submission failed");
+  const msg = String(result.message || "");
+  // First-time setup: FormSubmit emails an activation link — treat as soft success
+  if (/activat/i.test(msg)) {
+    return { success: true, needsActivation: true, message: msg };
+  }
+
+  if (!response.ok || result.success === false || result.success === "false") {
+    throw new Error(msg || "FormSubmit rejected the submission");
   }
 
   return result;
+}
+
+function sendViaFormSubmitIframe(payload, subject) {
+  return new Promise((resolve, reject) => {
+    const fields = buildFormSubmitFields(payload, subject);
+    const frameName = "formsubmit_frame_" + Date.now();
+    const iframe = document.createElement("iframe");
+    iframe.name = frameName;
+    iframe.title = "Form submission";
+    iframe.style.cssText = "display:none;width:0;height:0;border:0;";
+    document.body.appendChild(iframe);
+
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = "https://formsubmit.co/" + CONTACT_EMAIL;
+    form.target = frameName;
+    form.style.display = "none";
+
+    Object.entries(fields).forEach(([key, value]) => {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = key;
+      input.value = String(value);
+      form.appendChild(input);
+    });
+
+    // Avoid navigating the parent page
+    const next = document.createElement("input");
+    next.type = "hidden";
+    next.name = "_next";
+    next.value = window.location.href.split("#")[0] + "#contact";
+    form.appendChild(next);
+
+    document.body.appendChild(form);
+
+    const cleanup = () => {
+      form.remove();
+      iframe.remove();
+    };
+
+    iframe.addEventListener("load", () => {
+      cleanup();
+      resolve({ success: true });
+    });
+
+    try {
+      form.submit();
+    } catch (err) {
+      cleanup();
+      reject(err);
+      return;
+    }
+
+    // Resolve even if load event is inconsistent across browsers
+    setTimeout(() => {
+      cleanup();
+      resolve({ success: true });
+    }, 2500);
+  });
+}
+
+function openMailtoFallback(payload, subject) {
+  const lines = [
+    "Name: " + (payload.full_name || "—"),
+    "Email: " + (payload.email || "—"),
+    "Phone: " + (payload.phone || "—"),
+    "Interested In: " + (payload.service || "—"),
+    "Type: " + (payload.form_type || "—"),
+    "",
+    payload.message || "",
+  ];
+  const mailto =
+    "mailto:" +
+    CONTACT_EMAIL +
+    "?subject=" +
+    encodeURIComponent(subject) +
+    "&body=" +
+    encodeURIComponent(lines.join("\n"));
+  window.location.href = mailto;
 }
 
 /* ============================================
@@ -548,18 +675,18 @@ function initContactForm() {
     formError.hidden = true;
 
     try {
-      await sendEnquiryEmail(data);
-      showContactSuccess(wrap, data.full_name);
+      const result = await sendEnquiryEmail(data);
+      showContactSuccess(wrap, data.full_name, result);
       sessionStorage.removeItem(SERVICE_STORAGE_KEY);
     } catch (err) {
       console.error(err);
       formError.hidden = false;
       formError.innerHTML =
-        'Something went wrong. Please try again, or email Nehha directly at <a href="mailto:' +
+        'Something went wrong. Please email Nehha directly at <a href="mailto:' +
         CONTACT_EMAIL +
         '">' +
         CONTACT_EMAIL +
-        "</a>.";
+        "</a> or WhatsApp <a href=\"https://wa.me/918595303475\">+91 85953 03475</a>.";
       submitBtn.disabled = false;
       submitBtn.textContent = "Send Enquiry";
     }
@@ -586,15 +713,29 @@ function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-function showContactSuccess(wrap, name) {
+function showContactSuccess(wrap, name, result) {
   const firstName = name.split(" ")[0] || "there";
+  let detail = "Your enquiry has been sent. Nehha will get back to you within 24 hours.";
+
+  if (result && result.needsActivation) {
+    detail =
+      "Almost there — FormSubmit sent an <strong>activation email</strong> to <strong>" +
+      escapeHtml(CONTACT_EMAIL) +
+      "</strong>. Open it and click <strong>Activate Form</strong> (check Spam too). After that, all enquiries will arrive in that inbox.";
+  } else if (result && result.fallback === "mailto") {
+    detail =
+      "Your email app should have opened with the enquiry ready to send to <strong>" +
+      escapeHtml(CONTACT_EMAIL) +
+      "</strong>. Please tap Send if it hasn’t gone through yet.";
+  }
+
   wrap.innerHTML = `
     <div class="contact-success" role="status" aria-live="polite">
       <div class="contact-success__icon" aria-hidden="true">
         <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
       </div>
       <h3>Thank you, ${escapeHtml(firstName)}.</h3>
-      <p>Nehha will get back to you within 24 hours.</p>
+      <p>${detail}</p>
     </div>
   `;
 }

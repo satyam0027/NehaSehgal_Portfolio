@@ -7,6 +7,15 @@
 const CONTACT_EMAIL = "iamnehasehgal01@gmail.com";
 const FORMSUBMIT_ENDPOINT = "https://formsubmit.co/ajax/" + CONTACT_EMAIL;
 
+/* Google Business Profile — reviews integration
+   Share link: https://share.google/b2bgPpgSKYz6kzduB
+   To load LIVE reviews on-page, add a Google Cloud Places API key + Place ID below.
+   Find Place ID: https://developers.google.com/maps/documentation/javascript/examples/places-placeid-finder
+*/
+const GOOGLE_BUSINESS_URL = "https://share.google/b2bgPpgSKYz6kzduB";
+const GOOGLE_PLACES_API_KEY = ""; // e.g. "AIza..."
+const GOOGLE_PLACE_ID = ""; // e.g. "ChIJ..."
+
 /* Optional EmailJS override — only used if you uncomment the CDN and fill these in */
 const EMAILJS_SERVICE_ID = "YOUR_SERVICE_ID";
 const EMAILJS_TEMPLATE_ID = "YOUR_TEMPLATE_ID";
@@ -42,10 +51,10 @@ document.addEventListener("DOMContentLoaded", () => {
   initFAQ();
   initCarousel();
   initContactForm();
-  initLeadMagnet();
   initFooterYear();
   restoreServicePreference();
   initHeroVideo();
+  initGoogleReviews();
 });
 
 /* ---------- Hero video (respect reduced motion) ---------- */
@@ -281,6 +290,8 @@ function initMulankCalculator() {
     }
 
     numberEl.textContent = String(mulank);
+    numberEl.setAttribute("data-mulank", String(mulank));
+    numberEl.setAttribute("aria-label", "Mulank " + String(mulank));
     descEl.textContent = MULANK_DESCRIPTIONS[mulank] || "";
     resultEl.hidden = false;
 
@@ -812,4 +823,210 @@ function initLeadMagnet() {
 function initFooterYear() {
   const el = document.getElementById("footer-year");
   if (el) el.textContent = String(new Date().getFullYear());
+}
+
+/* ============================================
+   Google Business Profile reviews
+   ============================================ */
+function initGoogleReviews() {
+  // Keep CTA links pointed at the live GMB profile
+  document.querySelectorAll(".google-reviews__actions a").forEach((a) => {
+    a.href = GOOGLE_BUSINESS_URL;
+  });
+
+  initGoogleReviewsCarousel();
+
+  // Optional Places API override if keys are set
+  const listEl = document.getElementById("google-reviews-track");
+  const ratingEl = document.getElementById("google-reviews-rating");
+  if (!listEl || !GOOGLE_PLACES_API_KEY || !GOOGLE_PLACE_ID) return;
+
+  loadGoogleReviewsViaMapsJs(listEl, ratingEl);
+}
+
+function initGoogleReviewsCarousel() {
+  const track = document.getElementById("google-reviews-track");
+  const prevBtn = document.getElementById("google-reviews-prev");
+  const nextBtn = document.getElementById("google-reviews-next");
+  const dotsWrap = document.getElementById("google-reviews-dots");
+  if (!track || !prevBtn || !nextBtn || !dotsWrap) return;
+
+  const slides = Array.from(track.children);
+  if (!slides.length) return;
+
+  let index = 0;
+  let touchStartX = 0;
+  let touchDeltaX = 0;
+  let autoTimer = null;
+
+  dotsWrap.innerHTML = "";
+  slides.forEach((_, i) => {
+    const dot = document.createElement("button");
+    dot.type = "button";
+    dot.className = "carousel__dot";
+    dot.setAttribute("role", "tab");
+    dot.setAttribute("aria-label", "Go to Google review " + (i + 1));
+    dot.setAttribute("aria-selected", i === 0 ? "true" : "false");
+    dot.addEventListener("click", () => goTo(i));
+    dotsWrap.appendChild(dot);
+  });
+
+  const dots = Array.from(dotsWrap.children);
+
+  function goTo(i) {
+    index = (i + slides.length) % slides.length;
+    track.style.transform = "translateX(-" + index * 100 + "%)";
+    dots.forEach((d, di) => d.setAttribute("aria-selected", di === index ? "true" : "false"));
+    slides.forEach((slide, si) => {
+      slide.setAttribute("aria-hidden", si === index ? "false" : "true");
+    });
+    restartAuto();
+  }
+
+  function restartAuto() {
+    if (autoTimer) clearInterval(autoTimer);
+    if (prefersReducedMotion() || slides.length < 2) return;
+    autoTimer = setInterval(() => goTo(index + 1), 5500);
+  }
+
+  prevBtn.addEventListener("click", () => goTo(index - 1));
+  nextBtn.addEventListener("click", () => goTo(index + 1));
+
+  track.addEventListener(
+    "touchstart",
+    (e) => {
+      touchStartX = e.changedTouches[0].screenX;
+      touchDeltaX = 0;
+    },
+    { passive: true }
+  );
+
+  track.addEventListener(
+    "touchmove",
+    (e) => {
+      touchDeltaX = e.changedTouches[0].screenX - touchStartX;
+    },
+    { passive: true }
+  );
+
+  track.addEventListener(
+    "touchend",
+    () => {
+      if (Math.abs(touchDeltaX) > 50) {
+        if (touchDeltaX < 0) goTo(index + 1);
+        else goTo(index - 1);
+      }
+    },
+    { passive: true }
+  );
+
+  const region = track.closest(".google-reviews__carousel");
+  if (region) {
+    region.setAttribute("tabindex", "0");
+    region.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") goTo(index - 1);
+      if (e.key === "ArrowRight") goTo(index + 1);
+    });
+    region.addEventListener("mouseenter", () => {
+      if (autoTimer) clearInterval(autoTimer);
+    });
+    region.addEventListener("mouseleave", restartAuto);
+  }
+
+  goTo(0);
+}
+
+function loadGoogleReviewsViaMapsJs(listEl, ratingEl) {
+  if (document.getElementById("google-maps-js")) {
+    fetchPlaceReviews(listEl, ratingEl);
+    return;
+  }
+
+  const script = document.createElement("script");
+  script.id = "google-maps-js";
+  script.async = true;
+  script.defer = true;
+  script.src =
+    "https://maps.googleapis.com/maps/api/js?key=" +
+    encodeURIComponent(GOOGLE_PLACES_API_KEY) +
+    "&libraries=places&callback=onGoogleMapsReady";
+  window.onGoogleMapsReady = () => fetchPlaceReviews(listEl, ratingEl);
+  script.onerror = () => {
+    listEl.innerHTML =
+      '<p class="google-reviews__fallback">Unable to load live reviews. <a href="' +
+      GOOGLE_BUSINESS_URL +
+      '" target="_blank" rel="noopener noreferrer">View them on Google</a>.</p>';
+  };
+  document.head.appendChild(script);
+}
+
+function fetchPlaceReviews(listEl, ratingEl) {
+  if (!window.google || !google.maps || !google.maps.places) return;
+
+  const service = new google.maps.places.PlacesService(document.createElement("div"));
+  service.getDetails(
+    {
+      placeId: GOOGLE_PLACE_ID,
+      fields: ["name", "rating", "user_ratings_total", "reviews"],
+    },
+    (place, status) => {
+      if (status !== google.maps.places.PlacesServiceStatus.OK || !place) {
+        listEl.innerHTML =
+          '<p class="google-reviews__fallback">Unable to load live reviews. <a href="' +
+          GOOGLE_BUSINESS_URL +
+          '" target="_blank" rel="noopener noreferrer">View them on Google</a>.</p>';
+        return;
+      }
+
+      if (ratingEl && place.rating) {
+        const filled =
+          "★".repeat(Math.round(place.rating)) +
+          "☆".repeat(5 - Math.round(place.rating));
+        ratingEl.innerHTML =
+          '<span class="google-reviews__stars" aria-label="' +
+          place.rating +
+          ' out of 5">' +
+          filled +
+          "</span>" +
+          '<span class="google-reviews__rating-text">' +
+          place.rating.toFixed(1) +
+          " · " +
+          (place.user_ratings_total || 0) +
+          " Google reviews</span>";
+      }
+
+      const reviews = (place.reviews || []).slice(0, 3);
+      if (!reviews.length) {
+        listEl.innerHTML =
+          '<p class="google-reviews__fallback">No public reviews returned yet. <a href="' +
+          GOOGLE_BUSINESS_URL +
+          '" target="_blank" rel="noopener noreferrer">Open Google profile</a>.</p>';
+        return;
+      }
+
+      listEl.innerHTML = reviews
+        .map((r) => {
+          const author = escapeHtml(r.author_name || "Google user");
+          const text = escapeHtml(r.text || "");
+          const starCount = r.rating || 5;
+          const starStr = "★".repeat(starCount) + "☆".repeat(5 - starCount);
+          return (
+            '<article class="google-reviews__item">' +
+            '<div class="google-reviews__item-stars" aria-label="' +
+            starCount +
+            ' stars">' +
+            starStr +
+            "</div>" +
+            "<p>“" +
+            text +
+            "”</p>" +
+            "<footer>— " +
+            author +
+            "</footer>" +
+            "</article>"
+          );
+        })
+        .join("");
+    }
+  );
 }
